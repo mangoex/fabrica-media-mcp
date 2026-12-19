@@ -44,7 +44,10 @@ async def edge_tts_generate(
             if chunk["type"] == "audio":
                 f.write(chunk["data"])
             elif chunk["type"] == "WordBoundary":
-                submaker.feed(chunk)
+                if hasattr(submaker, "feed"):
+                    submaker.feed(chunk)
+                else:
+                    submaker.create_sub((chunk["offset"], chunk["duration"]), chunk["text"])
 
     subs_text = submaker.get_srt() if hasattr(submaker, "get_srt") else submaker.generate_subs()
     with open(vtt_path, "w", encoding="utf-8") as f:
@@ -124,6 +127,6 @@ def list_media_files() -> dict:
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
-    app = mcp.http_app(path="/mcp")
+    app = mcp.http_app(path="/mcp") if hasattr(mcp, "http_app") else mcp.streamable_http_app()
     app.routes.insert(0, Mount("/media", app=StaticFiles(directory=str(MEDIA_DIR)), name="media"))
     uvicorn.run(app, host="0.0.0.0", port=port)
