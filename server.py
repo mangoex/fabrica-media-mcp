@@ -44,10 +44,11 @@ async def edge_tts_generate(
             if chunk["type"] == "audio":
                 f.write(chunk["data"])
             elif chunk["type"] == "WordBoundary":
-                submaker.create_sub((chunk["offset"], chunk["duration"]), chunk["text"])
+                submaker.feed(chunk)
 
+    subs_text = submaker.get_srt() if hasattr(submaker, "get_srt") else submaker.generate_subs()
     with open(vtt_path, "w", encoding="utf-8") as f:
-        f.write(submaker.generate_subs())
+        f.write(subs_text)
 
     return {
         "audio_path": str(audio_path),
