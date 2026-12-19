@@ -1,12 +1,20 @@
-﻿import os
+import os
 import subprocess
 from pathlib import Path
 from fastmcp import FastMCP
 import edge_tts
 from faster_whisper import WhisperModel
+from starlette.staticfiles import StaticFiles
+from starlette.routing import Mount
+import uvicorn
 
 MEDIA_DIR = Path("/data/media")
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+PUBLIC_URL = os.getenv("PUBLIC_URL", "").rstrip("/")
+
+def build_media_url(filename: str) -> str:
+    relative = f"/media/{filename}"
+    return f"{PUBLIC_URL}{relative}" if PUBLIC_URL else relative
 
 mcp = FastMCP("FabricaMediaMCP")
 
@@ -43,7 +51,9 @@ async def edge_tts_generate(
 
     return {
         "audio_path": str(audio_path),
+        "audio_url": build_media_url(audio_path.name),
         "subtitles_vtt_path": str(vtt_path),
+        "subtitles_vtt_url": build_media_url(vtt_path.name),
         "voice": voice,
     }
 
@@ -94,15 +104,25 @@ def ytdlp_download_reference(
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0:
         return {"error": proc.stderr[-1000:]}
-    return {"status": "ok", "video_path": str(output_path)}
+    return {
+        "status": "ok",
+        "video_path": str(output_path),
+        "video_url": build_media_url(output_path.name),
+    }
 
 
 @mcp.tool()
-def list_media_files() -> list[str]:
-    """Lista los archivos disponibles en /data/media."""
-    return [f.name for f in sorted(MEDIA_DIR.iterdir()) if f.is_file()]
+def list_media_files() -> dict:
+    """Lista los archivos disponibles en /data/media junto con sus URLs públicas."""
+    files = [f.name for f in sorted(MEDIA_DIR.iterdir()) if f.is_file()]
+    return {
+        "files": files,
+        "urls": [build_media_url(f) for f in files],
+    }
 
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8000"))
-    mcp.run(transport="streamable-http", host="0.0.0.0", port=port, path="/mcp")
+    app = mcp.http_app(path="/mcp")
+    app.routes.insert(0, Mount("/media", app=StaticFiles(directory=str(MEDIA_DIR)), name="media"))
+    uvicorn.run(app, host="0.0.0.0", port=port)
